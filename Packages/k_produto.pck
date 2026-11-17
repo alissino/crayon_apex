@@ -39,6 +39,13 @@ create or replace package k_produto is
                                prm_cd_unid_conv  produto_fornecedor.cd_unid_conv%type,
                                prm_nr_fator_conv produto_fornecedor.nr_fator_conv%type,
                                prm_dm_status     varchar2);
+                               
+  procedure p_salvar_config_est(prm_cd_produto      produto.cd_produto%type,
+                                prm_fg_contrl_est   produto_confg_estoque.fg_contrl_est%type,
+                                prm_cd_prod_est     produto_confg_estoque.cd_prod_est%type,
+                                prm_cd_fator_conv   produto_confg_estoque.cd_fator_conv%type,
+                                prm_fg_est_negativo produto_confg_estoque.fg_est_negativo%type,
+                                prm_qt_estoque_min  produto_confg_estoque.qt_estoque_min%type);
   
   function f_buscar_preco(prm_cd_produto    produto.cd_produto%type,
                           prm_cd_estab      empresa_estabelecimento.cd_estab%type,
@@ -51,6 +58,11 @@ create or replace package k_produto is
   function f_buscar_info_prod(prm_cd_prod produto.cd_produto%type,
                               prm_dm_info varchar2)
     return varchar2;
+    
+  procedure p_buscar_prod_estoque(prm_cd_produto  in  produto_confg_estoque.cd_produto%type,
+                                  prm_qt_mov      in  movimento_estoque.qt_movimento%type,
+                                  prm_cd_prod_est out produto_confg_estoque.cd_prod_est%type,
+                                  prm_qt_conv     out produto_confg_estoque.cd_fator_conv%type);
 
 end k_produto;
 /
@@ -226,6 +238,41 @@ create or replace package body k_produto is
       end if;
     end p_salvar_prod_forn;
   
+  procedure p_salvar_config_est(prm_cd_produto      produto.cd_produto%type,
+                                prm_fg_contrl_est   produto_confg_estoque.fg_contrl_est%type,
+                                prm_cd_prod_est     produto_confg_estoque.cd_prod_est%type,
+                                prm_cd_fator_conv   produto_confg_estoque.cd_fator_conv%type,
+                                prm_fg_est_negativo produto_confg_estoque.fg_est_negativo%type,
+                                prm_qt_estoque_min  produto_confg_estoque.qt_estoque_min%type)
+    is
+    begin
+      update produto_confg_estoque pce
+         set pce.fg_contrl_est   = prm_fg_contrl_est,
+             pce.cd_prod_est     = prm_cd_prod_est,
+             pce.cd_fator_conv   = prm_cd_fator_conv,
+             pce.fg_est_negativo = prm_fg_est_negativo,
+             pce.qt_estoque_min  = prm_qt_estoque_min
+       where pce.cd_produto = prm_cd_produto;
+      
+      if sql%rowcount = 0 then
+        insert
+          into produto_confg_estoque
+              (cd_produto,
+               fg_contrl_est,
+               cd_prod_est,
+               cd_fator_conv,
+               fg_est_negativo,
+               qt_estoque_min)
+        values(prm_cd_produto,
+               prm_fg_contrl_est,
+               prm_cd_prod_est,
+               prm_cd_fator_conv,
+               prm_fg_est_negativo,
+               prm_qt_estoque_min);
+      end if;
+      
+    end;
+  
   function f_buscar_preco(prm_cd_produto    produto.cd_produto%type,
                           prm_cd_estab      empresa_estabelecimento.cd_estab%type,
                           prm_dt_referencia date default sysdate)
@@ -287,6 +334,12 @@ create or replace package body k_produto is
         return f_buscar_preco(prm_cd_produto    => prm_cd_prod,
                               prm_cd_estab      => f_buscar_estab_ativo,
                               prm_dt_referencia => sysdate);
+      
+      elsif upper(prm_dm_info) = 'UND_EST' then
+        select p.cd_unid_estoque
+          into aux_ds_retorno
+          from produto p
+         where p.cd_produto = prm_cd_prod;
                               
       else
         return null;
@@ -295,6 +348,38 @@ create or replace package body k_produto is
       return aux_ds_retorno;
     
     end f_buscar_info_prod;
+  
+  procedure p_buscar_prod_estoque(prm_cd_produto  in  produto_confg_estoque.cd_produto%type,
+                                  prm_qt_mov      in  movimento_estoque.qt_movimento%type,
+                                  prm_cd_prod_est out produto_confg_estoque.cd_prod_est%type,
+                                  prm_qt_conv     out produto_confg_estoque.cd_fator_conv%type)
+    is
+    begin
+      if prm_cd_produto is null then
+        p_mostra_erro('Produto não informado!');
+      end if;
+      
+      select pce.cd_prod_est,
+             pce.cd_fator_conv
+        into prm_cd_prod_est,
+             prm_qt_conv
+        from produto_confg_estoque pce
+       where pce.cd_produto = prm_cd_produto;
+      
+      prm_qt_conv := prm_qt_mov * nvl(prm_qt_conv, 1);
+      prm_cd_prod_est := nvl(prm_cd_prod_est, prm_cd_produto);
+      
+      if prm_cd_produto = prm_cd_prod_est then
+        return;
+      end if;
+      
+      p_buscar_prod_estoque(prm_cd_produto  => prm_cd_prod_est,
+                            prm_qt_mov      => prm_qt_conv,
+                            prm_cd_prod_est => prm_cd_prod_est,
+                            prm_qt_conv     => prm_qt_conv);
+      
+      
+    end p_buscar_prod_estoque;
                                    
 end k_produto;
 /

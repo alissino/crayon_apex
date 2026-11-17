@@ -16,6 +16,16 @@ create or replace package k_utils is
   
   function f_trata_erro(prm_ds_erro varchar2)
     return varchar2;
+    
+  function f_sysdate
+    return varchar2;
+    
+  function f_sysdate_hm
+    return varchar2;
+  
+  function f_sysdate_hms
+    return varchar2;
+    
 
 end k_utils;
 /
@@ -50,6 +60,28 @@ create or replace package body k_utils is
       end if;
       return prm_ds_erro;
     end f_trata_erro;
+    
+  
+  function f_sysdate
+    return varchar2
+    is
+    begin
+      return to_char(sysdate, 'dd/mm/yyyy');
+    end;
+    
+  function f_sysdate_hm
+    return varchar2
+    is
+    begin
+      return to_char(sysdate, 'dd/mm/yyyy hh24:mi');
+    end;
+  
+  function f_sysdate_hms
+    return varchar2
+    is
+    begin
+      return to_char(sysdate, 'dd/mm/yyyy hh24:mi:ss');
+    end;
 
 end k_utils;
 /

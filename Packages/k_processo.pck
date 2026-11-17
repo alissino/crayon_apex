@@ -26,6 +26,10 @@ is
                          prm_nr_sequencia in  geracao_prcsso_prm.nr_seq_param%type,
                          prm_ds_valor     out geracao_prcsso_prm.ds_valor%type);
   
+  function f_buscar_prm(prm_cd_geracao   in  geracao_prcsso_prm.nr_seq_geracao%type,
+                        prm_nr_sequencia in  geracao_prcsso_prm.nr_seq_param%type)
+    return geracao_prcsso_prm.ds_valor%type;
+  
   -- Salva o erro ocorrido no processo
   procedure p_salvar_erro(prm_cd_geracao in geracao_prcsso_prm.nr_seq_geracao%type,
                           prm_ds_erro    in geracao_prcsso_err.ds_erro%type);
@@ -58,8 +62,10 @@ is
                              prm_cd_arquivo geracao_prcsso_arq.cd_arquivo%type);
   
   /* APEX */
-  procedure p_montar_tela(prm_cd_processo processo.cd_prcsso%type,
-                          prm_ds_params   varchar2 default null);
+  
+  function f_montar_tela(prm_cd_processo processo.cd_prcsso%type,
+                         prm_ds_params   varchar2 default null)
+    return clob;
   
   procedure p_gerar_processo_apex(prm_cd_prcsso  in  processo.cd_prcsso%type,
                                   prm_dm_geracao in  geracao_prcsso.dm_geracao%type default 'I',
@@ -247,6 +253,18 @@ is
         raise;
     end;
     
+  function f_buscar_prm(prm_cd_geracao   in  geracao_prcsso_prm.nr_seq_geracao%type,
+                        prm_nr_sequencia in  geracao_prcsso_prm.nr_seq_param%type)
+    return geracao_prcsso_prm.ds_valor%type
+    is
+      aux_ds_valor geracao_prcsso_prm.ds_valor%type;
+    begin
+      p_buscar_prm(prm_cd_geracao   => prm_cd_geracao,
+                   prm_nr_sequencia => prm_nr_sequencia,
+                   prm_ds_valor     => aux_ds_valor);
+      return aux_ds_valor;
+    end f_buscar_prm;
+    
   procedure p_salvar_erro(prm_cd_geracao in geracao_prcsso_prm.nr_seq_geracao%type,
                           prm_ds_erro    in geracao_prcsso_err.ds_erro%type)
     is
@@ -284,7 +302,7 @@ is
         p_buscar_prm(prm_cd_geracao, reg_param.nr_sequencia, aux_ds_valor);
         
         if aux_ds_valor is null and reg_param.fg_obrigatorio = 'S' then
-          prm_ds_erro := 'O parâmetro '||reg_param.ds_label||' é obrigatório.'||chr(13);
+          prm_ds_erro := prm_ds_erro || k_expressao.f_buscar_expr(2, k_expressao.t_params(reg_param.ds_label));
         end if;
       end loop;
       
@@ -410,27 +428,49 @@ is
        where gpa.nr_sequencia = aux_cd_seq;
       
     end;
-  
-  procedure p_montar_tela(prm_cd_processo processo.cd_prcsso%type,
-                          prm_ds_params   varchar2 default null)
+    
+  function f_montar_tela(prm_cd_processo processo.cd_prcsso%type,
+                         prm_ds_params   varchar2 default null)
+    return clob
     is
-      cursor cur_param
-          is select pp.dm_componente,
-                    pp.ds_label,
-                    pp.fg_obrigatorio,
-                    pp.ds_sql,
-                    pp.cd_dominio,
-                    pp.ds_mascara,
-                    pp.ds_val_padrao,
-                    pp.nr_sequencia
-                    
-               from processo_param pp
-              where pp.cd_prcsso = prm_cd_processo
-              order by pp.nr_sequencia;
-      aux_item      varchar2(4000);
-      aux_obrig     varchar2(100) default '<span style="color:red;">*</span> ';
+      cns_ds_txt    constant varchar2(3) := 'edt'; -- text field
+      cns_ds_sel    constant varchar2(3) := 'cmb'; -- select list
+      cns_ds_lov    constant varchar2(3) := 'lov'; -- popup lov
+      aux_ds_html   clob;
+      aux_ds_campo  varchar2(32767);
+      aux_ds_atrib  varchar2(200);
+      aux_ds_id     varchar2(60);
+      aux_ds_classe varchar2(200);
+      aux_fg_obrig  boolean;
       aux_vt_params k_lista.typ_lista := k_lista.typ_lista();
       
+      cursor cur_param is
+      select p.nr_sequencia, 
+             p.dm_componente, 
+             p.ds_label, 
+             p.fg_obrigatorio,
+             p.ds_sql, 
+             p.ds_mascara, 
+             p.ds_val_padrao, 
+             p.cd_dominio
+        from processo_param p
+       where p.cd_prcsso = prm_cd_processo
+       order by p.nr_sequencia;
+       
+      function f_query_lov(prm_ds_sql     in varchar2,
+                           prm_cd_dominio in varchar2) 
+        return varchar2 
+        is
+        begin
+          if prm_ds_sql is not null then
+            return prm_ds_sql;
+          end if;
+          return 'select ds_mascara d, ds_valor r '
+              || '  from dominio_valor '
+              || ' where cd_dominio = ''' || replace(prm_cd_dominio, '''', '''''') || ''''
+              || ' order by 1';
+        end f_query_lov;
+        
       function f_valor_prm(prm_nr_prm number,
                            prm_ds_pdr varchar2)
         return varchar2
@@ -447,7 +487,7 @@ is
           when others then
             return prm_ds_pdr;
         end f_valor_prm;
-      
+        
     begin
       
       if prm_ds_params is not null then
@@ -455,69 +495,80 @@ is
                               prm_vt_lista     => aux_vt_params,
                               prm_ds_separador => k_processo.cns_ds_sep,
                               prm_vf_trim      => false);
-      end if;
+      end if;  
     
-      htp.p('<table class="t-Report-report" style="width:100%; border-collapse:collapse;">');
-      for rec_param in cur_param loop
-        aux_item := null;
-        if rec_param.dm_componente = 'edt' then /* LineEdit */
-          aux_item := apex_item.text(p_idx        => 1,
-                                     p_item_id    => 'p'||rec_param.nr_sequencia,
-                                     p_value      => f_valor_prm(rec_param.nr_sequencia, rec_param.ds_val_padrao),
-                                     p_size       => 50,
-                                     p_maxLength  => 45,
-                                     p_attributes => 'class="t-Form-input" style="width:100%"');
-        elsif rec_param.dm_componente = 'cmb' then /* ComboBox */
-          if rec_param.cd_dominio is not null then
-            aux_item := apex_item.select_list_from_query(p_idx        => 1,
-                                                         p_item_id    => 'p'||rec_param.nr_sequencia,
-                                                         p_value      => f_valor_prm(rec_param.nr_sequencia, rec_param.ds_val_padrao),
-                                                         p_query      => k_dominio.f_sql_dm(rec_param.cd_dominio),
-                                                         p_show_null  => case rec_param.fg_obrigatorio
-                                                                           when 'S' then 'YES'
-                                                                           else 'NO'
-                                                                         end,
-                                                         p_attributes => 'style="width:100%"');
-          else
-            aux_item := apex_item.select_list_from_query(p_idx        => 1,
-                                                         p_item_id    => 'p'||rec_param.nr_sequencia,
-                                                         p_value      => f_valor_prm(rec_param.nr_sequencia, rec_param.ds_val_padrao),
-                                                         p_query      => rec_param.ds_sql,
-                                                         p_show_null  => case rec_param.fg_obrigatorio
-                                                                           when 'S' then 'YES'
-                                                                           else 'NO'
-                                                                         end,
-                                                         p_attributes => 'style="width:100%"');
-          end if;
-        elsif rec_param.dm_componente = 'lov' then /* ListOfValues */
-          if rec_param.cd_dominio is not null then
-            aux_item := apex_item.popup_from_query(p_idx        => 1,
-                                                   p_item_id    => 'p'||rec_param.nr_sequencia,
-                                                   p_value      => f_valor_prm(rec_param.nr_sequencia, rec_param.ds_val_padrao),
-                                                   p_lov_query  => k_dominio.f_sql_dm(rec_param.cd_dominio),
-                                                   p_attributes => 'style="width:calc(100% - 30px);"');
-          else
-            aux_item := apex_item.popup_from_query(p_idx        => 1,
-                                                   p_item_id    => 'p'||rec_param.nr_sequencia,
-                                                   p_value      => f_valor_prm(rec_param.nr_sequencia, rec_param.ds_val_padrao),
-                                                   p_lov_query  => rec_param.ds_sql,
-                                                   p_attributes => 'style="width:calc(100% - 30px);"');
-          end if;
-        
+      dbms_lob.createtemporary(aux_ds_html, true);
+
+      aux_ds_html := '<div class="t-Form t-Form--stretchInputs">'
+                  || '<div class="container"><div class="row">';
+
+      for r in cur_param loop
+        aux_ds_id    := 'p' || r.nr_sequencia;
+        aux_fg_obrig := r.fg_obrigatorio in ('S','Y');
+        aux_ds_atrib := case when aux_fg_obrig
+                             then 'required="required" aria-required="true"' end;
+        aux_ds_classe := 't-Form-fieldContainer t-Form-fieldContainer--floatingLabel apex-item-wrapper'
+                      || case when aux_fg_obrig then ' is-required' end;
+
+        if r.dm_componente = cns_ds_sel then
+          aux_ds_campo := aux_ds_campo ||
+            apex_item.select_list_from_query(
+              p_idx        => 1,
+              p_value      => f_valor_prm(r.nr_sequencia, r.ds_val_padrao), /*r.ds_val_padrao,*/
+              p_query      => f_query_lov(r.ds_sql, r.cd_dominio),
+              p_attributes => aux_ds_atrib || ' class="selectlist apex-item-select"',
+              p_show_null  => case when aux_fg_obrig then 'NO' else 'YES' end,
+              p_null_value => '',
+              p_null_text  => '- Selecione -',
+              p_item_id    => aux_ds_id,
+              p_item_label => r.ds_label);
+
+        elsif r.dm_componente = cns_ds_lov then
+          aux_ds_campo := aux_ds_campo ||
+            apex_item.popup_from_query(
+              p_idx        => 1,
+              p_value      => f_valor_prm(r.nr_sequencia, r.ds_val_padrao), /*r.ds_val_padrao,*/
+              p_lov_query  => f_query_lov(r.ds_sql, r.cd_dominio),
+              p_width      => 40,
+              p_max_length => 255,
+              p_attributes => aux_ds_atrib || ' class="apex-item-text"',
+              p_item_id    => aux_ds_id);
+
+        else
+          aux_ds_campo := aux_ds_campo ||
+            apex_item.text(
+              p_idx        => 1,
+              p_value      => f_valor_prm(r.nr_sequencia, r.ds_val_padrao), /*r.ds_val_padrao,*/
+              p_size       => 40,
+              p_maxlength  => 255,
+              p_attributes => aux_ds_atrib
+                           || case when r.ds_mascara is not null
+                                   then ' placeholder="' || apex_escape.html_attribute(r.ds_mascara) || '"' end
+                           || ' class="text_field apex-item-text"',
+              p_item_id    => aux_ds_id,
+              p_item_label => r.ds_label);
         end if;
-        htp.p('<tr>');
-        htp.p('<td style="padding:6px;"><label>' || 
-              case rec_param.fg_obrigatorio
-                when 'S' then aux_obrig
-                else ''
-              end ||
-              rec_param.ds_label || '</label></td>');
-        htp.p('<td style="padding:6px;">' || aux_item || '</td>');
-        htp.p('</tr>');
-        
+
+        aux_ds_html := aux_ds_html ||
+          '<div class="col col-6">' ||
+            '<div class="' || aux_ds_classe || '">' ||
+              '<div class="t-Form-labelContainer">' ||
+                '<label for="' || aux_ds_id || '" class="t-Form-label">' ||
+                  apex_escape.html(r.ds_label) ||
+                  case when aux_fg_obrig
+                       then '<span class="u-VisuallyHidden"> (obrigatório)</span>' end ||
+                '</label>' ||
+              '</div>' ||
+              '<div class="t-Form-inputContainer"><div class="t-Form-itemWrapper">' ||
+                aux_ds_campo ||
+              '</div></div>' ||
+            '</div>' ||
+          '</div>';
       end loop;
-      htp.p('</table>');
-    end;
+
+      aux_ds_html := aux_ds_html || '</div></div></div>';
+      return aux_ds_html;
+    end f_montar_tela;
   
   procedure p_gerar_processo_apex(prm_cd_prcsso  in  processo.cd_prcsso%type,
                                   prm_dm_geracao in  geracao_prcsso.dm_geracao%type default 'I',
@@ -541,8 +592,7 @@ is
       p_validar(prm_cd_geracao => prm_cd_geracao, prm_ds_erro => prm_ds_erro);
       
       if prm_ds_erro is not null then
-        rollback;
-        return;
+        p_mostra_erro(prm_ds_erro);
       end if;
       
       commit;
@@ -550,13 +600,12 @@ is
       p_processar(prm_cd_geracao => prm_cd_geracao);
       
       if prm_dm_geracao <> 'I' then
-        apex_application.g_print_success_message := 'Processo '||prm_cd_geracao||' está sendo executado. Verifique a fila de processos!';
+        k_expressao.p_mostra_msg(1, k_expressao.t_params(prm_cd_geracao));
       end if;
       
     exception
       when others then
         rollback;
-        prm_ds_erro := sqlerrm;
     end;
     
   procedure p_download_arq_apex(prm_cd_arquivo geracao_prcsso_arq.nr_sequencia%type)

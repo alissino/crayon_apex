@@ -6,6 +6,10 @@ is
   aux_cd_geracao     geracao_prcsso.nr_sequencia%type;
   aux_vf_erro        boolean;
   aux_ds_url         varchar2(4000);
+  aux_ds_param_func  varchar2(4000);
+  aux_nr_qtd_arq     number;
+  aux_ds_diretorio   geracao_prcsso_arq.cd_dir_oracle%type;
+  aux_ds_arquivo     geracao_prcsso_arq.ds_nome%type;
 begin
   select rp.dm_solic_param,
          r.cd_processo
@@ -16,20 +20,40 @@ begin
    where r.cd_relatorio  = rp.cd_relatorio
      and rp.nr_sequencia = prm_nr_sequencia;
   
+  aux_ds_param_func := k_relatorio.f_get_val_itens_pagina(prm_nr_sequencia);
+  
+  p_log_sistema('aux_ds_param_func: '||aux_ds_param_func);
+  p_log_sistema('prm_ds_params: '||prm_ds_params);
+  
   if aux_dm_solic_param = 'S' then
-    aux_ds_url := apex_page.get_url(p_page   => 2,
-                                    p_items  => 'P2_CD_PRCSSO,P2_DS_PARAMS',
-                                    p_values => aux_cd_processo||','||prm_ds_params);
+    aux_ds_url := apex_page.get_url(p_page        => 2,
+                                    p_items       => 'P2_CD_PRCSSO,P2_DS_PARAMS',
+                                    p_values      => aux_cd_processo||','||nvl(aux_ds_param_func, prm_ds_params),
+                                    p_clear_cache => '2');
   else
     k_processo.p_processar_agora(prm_cd_prcsso     => aux_cd_processo,
                                  prm_cd_prcsso_ori => null,
-                                 prm_ds_params     => prm_ds_params,
+                                 prm_ds_params     => nvl(aux_ds_param_func, prm_ds_params),
                                  prm_cd_geracao    => aux_cd_geracao,
                                  prm_vf_erro       => aux_vf_erro);
     
-    aux_ds_url := apex_page.get_url(p_page   => 13,
-                                    p_items  => 'P13_NR_SEQUENCIA',
-                                    p_values => aux_cd_geracao);
+    select count(1),
+           min(gpa.cd_dir_oracle),
+           min(gpa.ds_nome)
+      into aux_nr_qtd_arq,
+           aux_ds_diretorio,
+           aux_ds_arquivo
+      from geracao_prcsso_arq gpa
+     where gpa.nr_seq_prcsso = aux_cd_geracao;
+    
+    if aux_nr_qtd_arq = 1 and not aux_vf_erro then
+      p_abrir_pdf(prm_ds_diretorio => aux_ds_diretorio, 
+                  prm_ds_arquivo   => aux_ds_arquivo);
+    else
+      aux_ds_url := apex_page.get_url(p_page   => 13,
+                                      p_items  => 'P13_NR_SEQUENCIA',
+                                      p_values => aux_cd_geracao);
+    end if;
   end if;
   
   apex_json.open_object;

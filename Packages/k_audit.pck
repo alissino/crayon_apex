@@ -12,6 +12,8 @@ create or replace package k_audit is
   procedure p_prcsso_gerar_trg(prm_cd_geracao geracao_prcsso.nr_sequencia%type);
   
   procedure p_prcsso_gerar_trg_todas(prm_cd_geracao geracao_prcsso.nr_sequencia%type);
+  
+  
 
 end k_audit;
 /

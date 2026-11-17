@@ -10,6 +10,17 @@ create or replace package k_estoque is
                          prm_qt_movimento movimento_estoque.qt_movimento%type,
                          prm_ds_movimento movimento_estoque.ds_movimento%type,
                          prm_cd_usuario   movimento_estoque.cd_usuario%type default null);
+  
+  function f_calc_mov(prm_dm_movimento movimento_estoque.dm_movimento%type,
+                      prm_qt_anterior  movimento_estoque.qt_anterior%type,
+                      prm_qt_movimento movimento_estoque.qt_movimento%type)
+    return movimento_estoque.qt_posterior%type;
+    
+  procedure p_registra_mov(prm_cd_produto   movimento_estoque.cd_produto%type,
+                           prm_cd_local     movimento_estoque.cd_local%type,
+                           prm_dm_tipo      movimento_estoque.dm_movimento%type,
+                           prm_qt_movimento movimento_estoque.qt_movimento%type,
+                           prm_ds_movimento movimento_estoque.ds_movimento%type);
 
 end k_estoque;
 /
@@ -74,13 +85,9 @@ create or replace package body k_estoque is
       aux_qt_atual  := f_buscar_estoque(prm_cd_produto, prm_cd_local);
       aux_qt_antiga := aux_qt_atual;
       
-      if prm_dm_movimento = 'E' then
-        aux_qt_nova := aux_qt_atual + prm_qt_movimento;
-        
-      elsif prm_dm_movimento = 'S' then
-        aux_qt_nova := aux_qt_atual - prm_qt_movimento;
-        
-      end if;
+      aux_qt_nova := f_calc_mov(prm_dm_movimento => prm_dm_movimento,
+                                prm_qt_anterior  => aux_qt_atual,
+                                prm_qt_movimento => prm_qt_movimento);
       
       insert
         into movimento_estoque
@@ -109,6 +116,47 @@ create or replace package body k_estoque is
       
     end;
   
+  function f_calc_mov(prm_dm_movimento movimento_estoque.dm_movimento%type,
+                      prm_qt_anterior  movimento_estoque.qt_anterior%type,
+                      prm_qt_movimento movimento_estoque.qt_movimento%type)
+    return movimento_estoque.qt_posterior%type
+    is
+      aux_qt_posterior movimento_estoque.qt_posterior%type;
+    begin
+      if prm_dm_movimento = 'E' then
+        aux_qt_posterior := prm_qt_anterior + prm_qt_movimento;
+        
+      elsif prm_dm_movimento = 'S' then
+        aux_qt_posterior := prm_qt_anterior - prm_qt_movimento;
+      else
+        p_mostra_erro('Tipo do movimento não reconhecido!');
+      end if;
+      
+      return aux_qt_posterior;
+    end;
+  
+  procedure p_registra_mov(prm_cd_produto   movimento_estoque.cd_produto%type,
+                           prm_cd_local     movimento_estoque.cd_local%type,
+                           prm_dm_tipo      movimento_estoque.dm_movimento%type,
+                           prm_qt_movimento movimento_estoque.qt_movimento%type,
+                           prm_ds_movimento movimento_estoque.ds_movimento%type)
+    is
+      aux_cd_prod_est movimento_estoque.cd_produto%type;
+      aux_qt_mov      movimento_estoque.qt_movimento%type;
+    begin
+      
+      k_produto.p_buscar_prod_estoque(prm_cd_produto  => prm_cd_produto,
+                                      prm_qt_mov      => prm_qt_movimento,
+                                      prm_cd_prod_est => aux_cd_prod_est,
+                                      prm_qt_conv     => aux_qt_mov);
+      
+      p_salvar_mov(prm_cd_produto   => aux_cd_prod_est,
+                   prm_cd_local     => prm_cd_local,
+                   prm_dm_movimento => prm_dm_tipo,
+                   prm_qt_movimento => aux_qt_mov,
+                   prm_ds_movimento => prm_ds_movimento,
+                   prm_cd_usuario   => f_buscar_usuario_ativo);
+    end;
   
   
 end k_estoque;

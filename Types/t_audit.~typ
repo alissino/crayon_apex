@@ -26,7 +26,7 @@ create or replace type body t_audit is
   begin
     self.ds_tabela   := null;
     self.dm_operacao := null;
-    self.cd_usuario  := user;
+    self.cd_usuario  := f_buscar_usuario_ativo;
     self.vt_colunas  := t_audit_col_vet();
     return;
   end;
@@ -98,16 +98,14 @@ create or replace type body t_audit is
           from all_constraints  ac,
                all_cons_columns acc
          where ac.constraint_name = acc.constraint_name
-           and ac.owner           = acc.constraint_name
+           and ac.owner           = acc.owner
            and ac.owner           = k_audit.cns_owner
            and ac.constraint_type = 'P'
            and ac.table_name      = self.ds_tabela
          order by acc.position;
       begin
-        dbms_output.put_line('passou');
         for r_col in cur_col loop
           for idx in 1 .. self.vt_colunas.count loop
-            dbms_output.put_line('key:'||r_col.ds_coluna||' col:'||self.vt_colunas(idx).ds_coluna);
             if r_col.ds_coluna = self.vt_colunas(idx).ds_coluna then
               if self.dm_operacao = k_audit.cns_del then
                 aux_ds_val := self.vt_colunas(idx).ds_valor_old;
