@@ -19,7 +19,8 @@ is
   
   -- Realiza o processamento
   procedure p_processar(prm_cd_geracao in geracao_prcsso.nr_sequencia%type,
-                        prm_dm_geracao in geracao_prcsso.dm_geracao%type default null);
+                        prm_dm_geracao in geracao_prcsso.dm_geracao%type   default null,
+                        prm_ds_sessao  in varchar2                         default null);
   
   -- Busca o valor do parâmetro
   procedure p_buscar_prm(prm_cd_geracao   in  geracao_prcsso_prm.nr_seq_geracao%type,
@@ -163,15 +164,81 @@ is
       values aux_rg_grcprcprm;
       
     end p_salvar_param;
+    
+  function f_carregar_vetor_sessao
+    return varchar2
+    is
+      aux_ds_sessao varchar2(4000);
+      aux_ds_valor  varchar2(255);
+      
+      cursor cur_sessao is
+      select item_name    as variavel,
+             v(item_name) as valor
+        from apex_application_items
+       where application_id = v('APP_ID')
+       union
+      select attribute    as variavel,
+             value        as valor
+        from session_context;
+        
+    begin
+      for aux_var in cur_sessao loop
+        aux_ds_valor := aux_var.variavel||'='||aux_var.valor;
+        if aux_ds_sessao is not null then
+          aux_ds_sessao := aux_ds_sessao || cns_ds_sep;
+        end if;
+        aux_ds_sessao := aux_ds_sessao || aux_ds_valor;
+      end loop;
+      
+      return aux_ds_sessao;
+    end f_carregar_vetor_sessao;
+  
+  procedure p_carregar_sessao(prm_ds_sessao varchar2)
+    is
+      aux_ds_grupo     varchar2(255);
+      aux_ds_chave     varchar2(45);
+      aux_ds_valor     varchar2(100);
+      aux_nr_pos_igual pls_integer;
+      aux_nr_index     pls_integer;
+    begin
+      if prm_ds_sessao is null then
+        return;
+      end if;
+      
+      apex_session.create_session(p_app_id   => 100,
+                                  p_page_id  => 0,
+                                  p_username => 'ALISSINO');
+      
+      loop
+        aux_ds_grupo := regexp_substr(prm_ds_sessao, '[^&]+', 1, aux_nr_index);
+        exit when aux_ds_grupo is null;
+        
+        aux_nr_pos_igual := instr(aux_ds_grupo, '=');
+        
+        if aux_nr_pos_igual > 0 then
+          aux_ds_chave := substr(aux_ds_grupo, 1, aux_nr_pos_igual - 1);
+          aux_ds_valor := substr(aux_ds_grupo, aux_nr_pos_igual + 1);
+          
+          apex_util.set_session_state(p_name   => aux_ds_chave,
+                                      p_value  => aux_ds_valor);
+          
+        end if;
+        
+      end loop;
+      
+      
+    end p_carregar_sessao;
   
   procedure p_processar(prm_cd_geracao in geracao_prcsso.nr_sequencia%type,
-                        prm_dm_geracao in geracao_prcsso.dm_geracao%type default null)
+                        prm_dm_geracao in geracao_prcsso.dm_geracao%type   default null,
+                        prm_ds_sessao  in varchar2                         default null)
     is
       aux_ds_sql    varchar2(4000);
       aux_cd_rotina processo.cd_rotina%type;
       aux_ds_job    varchar(26);
       aux_dt_prcsso date;
       aux_dm_modo   geracao_prcsso.dm_geracao%type;
+      aux_ds_sessao varchar2(4000);
     begin
       select p.cd_rotina,
              gp.dm_geracao
@@ -183,6 +250,9 @@ is
          and gp.nr_sequencia = prm_cd_geracao;
       
       if nvl(prm_dm_geracao, aux_dm_modo) = 'I' then
+        
+        p_carregar_sessao(prm_ds_sessao);
+      
         p_definir_prcsso(prm_cd_geracao);
         p_inicio;
         begin
@@ -216,6 +286,9 @@ is
         dbms_scheduler.set_job_argument_value(job_name          => aux_ds_job,
                                               argument_position => 2,
                                               argument_value    => 'I');
+        dbms_scheduler.set_job_argument_value(job_name          => aux_ds_job,
+                                              argument_position => 3,
+                                              argument_value    => f_carregar_vetor_sessao);
 
         dbms_scheduler.enable(aux_ds_job);
         
@@ -224,6 +297,11 @@ is
          where gp.nr_sequencia = prm_cd_geracao;
         
       end if;
+      
+    exception
+      when others then
+        p_salvar_erro(prm_cd_geracao => prm_cd_geracao, 
+                      prm_ds_erro    => dbms_utility.format_error_stack);
       
     end p_processar;
   
