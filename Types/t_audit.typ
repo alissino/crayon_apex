@@ -26,7 +26,7 @@ create or replace type body t_audit is
   begin
     self.ds_tabela   := null;
     self.dm_operacao := null;
-    self.cd_usuario  := f_buscar_usuario_ativo;
+    self.cd_usuario  := k_usuario.f_ativo;
     self.vt_colunas  := t_audit_col_vet();
     return;
   end;

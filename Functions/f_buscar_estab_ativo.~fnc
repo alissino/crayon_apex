@@ -1,8 +1,7 @@
 create or replace function f_buscar_estab_ativo
-return e
+return empresa_estabelecimento.cd_estab%type
 is
 begin
-  
-  return(FunctionResult);
+  return k_empresa.f_buscar_estab_ativo;
 end f_buscar_estab_ativo;
 /

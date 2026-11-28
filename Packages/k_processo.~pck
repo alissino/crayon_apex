@@ -42,6 +42,14 @@ is
   -- Busca o processo ativo
   function f_buscar_ativo return geracao_prcsso.nr_sequencia%type;
   
+  -- Busca o estabelecimento da geração do processo
+  function f_buscar_estab_prcsso(prm_cd_geracao in  geracao_prcsso.nr_sequencia%type)
+    return geracao_prcsso.cd_estabelecimento%type;
+  
+  -- Busca o usuário da geração do processo
+  function f_buscar_usuario_prcsso(prm_cd_geracao in  geracao_prcsso.nr_sequencia%type)
+    return geracao_prcsso.cd_usuario%type;
+  
   -- Processa imediatamente, a ser utilizado pela rotinas pl/sql
   procedure p_processar_agora(prm_cd_prcsso     in  geracao_prcsso.cd_prcsso%type,
                               prm_cd_prcsso_ori in  geracao_prcsso.cd_prcsso_origem%type,
@@ -127,14 +135,15 @@ is
          where gp.nr_sequencia = prm_cd_prcsso_origem;
       end if;
     
-      aux_rg_geracao.nr_sequencia     := s_grc_prcsso.nextval;
-      aux_rg_geracao.cd_prcsso        := prm_cd_prcsso;
-      aux_rg_geracao.dt_geracao       := prm_dt_geracao;
-      aux_rg_geracao.cd_usuario       := aux_cd_usuario;
-      aux_rg_geracao.dm_geracao       := prm_dm_geracao;
-      aux_rg_geracao.cd_prcsso_origem := prm_cd_prcsso_origem;
-      aux_rg_geracao.dt_criacao       := sysdate;
-      aux_rg_geracao.fg_erro          := k_dominio.f_val_padrao('geracao_prcsso', 'fg_erro');
+      aux_rg_geracao.nr_sequencia       := s_grc_prcsso.nextval;
+      aux_rg_geracao.cd_prcsso          := prm_cd_prcsso;
+      aux_rg_geracao.dt_geracao         := prm_dt_geracao;
+      aux_rg_geracao.cd_usuario         := aux_cd_usuario;
+      aux_rg_geracao.dm_geracao         := prm_dm_geracao;
+      aux_rg_geracao.cd_prcsso_origem   := prm_cd_prcsso_origem;
+      aux_rg_geracao.dt_criacao         := sysdate;
+      aux_rg_geracao.fg_erro            := k_dominio.f_val_padrao('geracao_prcsso', 'fg_erro');
+      aux_rg_geracao.cd_estabelecimento := k_empresa.f_buscar_estab_ativo;
       
       insert 
         into geracao_prcsso
@@ -276,7 +285,7 @@ is
         dbms_scheduler.create_job(job_name            => aux_ds_job,
                                   job_type            => 'STORED_PROCEDURE',
                                   job_action          => 'k_processo.p_processar',
-                                  number_of_arguments => 2,
+                                  number_of_arguments => 3,
                                   start_date          => aux_dt_prcsso,
                                   enabled             => false,
                                   auto_drop           => true);
@@ -392,6 +401,35 @@ is
     begin
       return aux_cd_prcsso;
     end;
+  
+  function f_buscar_estab_prcsso(prm_cd_geracao in  geracao_prcsso.nr_sequencia%type)
+    return geracao_prcsso.cd_estabelecimento%type
+    is
+      aux_cd_estab geracao_prcsso.cd_estabelecimento%type;
+    begin
+      select gp.cd_estabelecimento
+        into aux_cd_estab
+        from geracao_prcsso gp
+       where gp.nr_sequencia = prm_cd_geracao;
+      return aux_cd_estab;
+    exception
+      when no_data_found or too_many_rows then
+        return null;
+      when others then
+        raise;
+    end f_buscar_estab_prcsso;
+  
+  function f_buscar_usuario_prcsso(prm_cd_geracao in  geracao_prcsso.nr_sequencia%type)
+    return geracao_prcsso.cd_usuario%type
+    is
+      aux_cd_usuario geracao_prcsso.cd_usuario%type;
+    begin
+      select gp.cd_usuario
+        into aux_cd_usuario
+        from geracao_prcsso gp
+       where gp.nr_sequencia = prm_cd_geracao;
+      return aux_cd_usuario;
+    end f_buscar_usuario_prcsso;
     
   procedure p_processar_agora(prm_cd_prcsso     in  geracao_prcsso.cd_prcsso%type,
                               prm_cd_prcsso_ori in  geracao_prcsso.cd_prcsso_origem%type,

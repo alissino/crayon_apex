@@ -26,7 +26,7 @@ create or replace type body t_audit is
   begin
     self.ds_tabela   := null;
     self.dm_operacao := null;
-    self.cd_usuario  := f_buscar_usuario_ativo;
+    self.cd_usuario  := k_usuario.f_ativo;
     self.vt_colunas  := t_audit_col_vet();
     return;
   end;
@@ -121,7 +121,7 @@ create or replace type body t_audit is
     
   begin
     p_chave;
-    forall i in indices of self.vt_colunas
+    /*forall i in indices of self.vt_colunas
       insert
         into audit_tab
       values(aux_cd_audit,
@@ -132,7 +132,22 @@ create or replace type body t_audit is
              self.cd_usuario,
              self.vt_colunas(i).ds_valor_old,
              self.vt_colunas(i).ds_valor_new,
-             aux_ds_chave);
+             aux_ds_chave);*/
+    for i in 1 .. self.vt_colunas.count loop
+      if self.vt_colunas(i).f_atualiza then
+        insert
+          into audit_tab
+        values(aux_cd_audit,
+               self.ds_tabela,
+               self.vt_colunas(i).ds_coluna,
+               aux_dt_oper,
+               self.dm_operacao,
+               self.cd_usuario,
+               self.vt_colunas(i).ds_valor_old,
+               self.vt_colunas(i).ds_valor_new,
+               aux_ds_chave);
+      end if;
+    end loop;
   end;
   
 end;
